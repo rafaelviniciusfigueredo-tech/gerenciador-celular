@@ -180,8 +180,8 @@ function bindPills(id,fn){const el=document.getElementById(id);if(el)el.querySel
 function stampLine(){return store.stamp?`<div class="stamp">Dados atualizados às ${hhmm(store.stamp)} • só consulta</div>`:'';}
 
 async function render(){
-  const tab=(location.hash||'#resumo').slice(1);
-  state.tab=['resumo','farol','conferentes','docas','patio'].includes(tab)?tab:'resumo';
+  const tab=(location.hash||'#patio').slice(1);
+  state.tab=['resumo','farol','conferentes','docas','patio'].includes(tab)?tab:'patio';
   document.querySelectorAll('#nav a').forEach(a=>a.classList.toggle('on',a.dataset.tab===state.tab));
   const seq=++renderSeq;setShare('');
   const screens={resumo:Resumo,farol:Farol,conferentes:Conferentes,docas:Docas,patio:Patio};
@@ -601,8 +601,9 @@ const Docas={
 
 // ======================= PÁTIO (só visualização) =======================
 const ACTIVE=['No Pátio','Em Carregamento','Descarregando'];
+const STATUS_COLOR={'No Pátio':'#073B7A','Em Carregamento':'#F59E0B','Descarregando':'#14B8A6','Carregado':'#16A34A','Recebido':'#0EA5E9','Reprovado':'#EF4444','Agendada':'#94A3B8','AG. Chegada':'#7C3AED'};
 const Patio={
-  header(){const s=state.patio;header('Pátio',`<div class="ctl"><input class="search" id="p-q" placeholder="Buscar remessa ou placa" value="${esc(s.q)}" style="flex:2"><input type="date" id="p-day" value="${s.day}" style="flex:1.2"></div><div class="chips" id="p-st"></div>`,false);
+  header(){const s=state.patio;header('Pátio',`<div class="ctl"><input class="search" id="p-q" placeholder="Buscar remessa ou placa" value="${esc(s.q)}" style="flex:2"><input type="date" id="p-day" value="${s.day}" style="flex:1.2"></div>`,false);
     let tm;bind('p-q','input',e=>{clearTimeout(tm);tm=setTimeout(()=>{s.q=e.target.value;s.open=null;Patio.fill();},250);});
     bind('p-day','change',e=>{s.day=e.target.value||today;s.status='Todas';render();});},
   rows:[],
@@ -610,7 +611,7 @@ const Patio={
     const s=state.patio;const b=await base();
     this.rows=b.rows.filter(r=>{const a=parseDT(r.data_apresentacao)||parseDT(r.data_agenda);return (a&&localISO(a)===s.day)||(s.day===today&&ACTIVE.includes(r.status));})
       .sort((x,y)=>(ACTIVE.includes(y.status)-ACTIVE.includes(x.status))||String(y.data_apresentacao||'').localeCompare(String(x.data_apresentacao||'')));
-    return '<div id="p-list" style="display:flex;flex-direction:column;gap:8px"></div>';
+    return '<div id="p-sum" style="display:flex;flex-direction:column;gap:10px"></div><div id="p-list" style="display:flex;flex-direction:column;gap:8px"></div>';
   },
   after(){this.fill();},
   fill(){
@@ -621,8 +622,23 @@ const Patio={
     const order=['No Pátio','Em Carregamento','Descarregando','Carregado','Recebido','Reprovado','Agendada'];
     const keys=[...counts.keys()].sort((a,b)=>(order.indexOf(a)+1||99)-(order.indexOf(b)+1||99));
     if(s.status!=='Todas'&&!counts.has(s.status))s.status='Todas';
-    document.getElementById('p-st').innerHTML=[['Todas',base.length],...keys.map(k=>[k,counts.get(k)])].map(([k,n])=>`<button class="pill${s.status===k?' on':''}" data-v="${esc(k)}">${esc(k)} ${n}</button>`).join('');
-    bindPills('p-st',v=>{s.status=v;s.open=null;this.fill();});
+    const tons=k=>base.filter(r=>k==='Todas'||(r.status||'Agendada')===k).reduce((a,r)=>a+(Number(r.peso)||0),0);
+    const act=base.filter(r=>ACTIVE.includes(r.status));const live=s.day===today;
+    const heroRows=live?act:base;
+    const wait=act.map(r=>[r,parseDT(r.data_apresentacao)]).filter(x=>x[1]).sort((a,b)=>a[1]-b[1])[0];
+    const ops=new Map();for(const r of heroRows){const k=nice(group(r)||r.tipo_operacao||'Outros').replace(/ (estivada|paletizada)$/,'');ops.set(k,(ops.get(k)||0)+1);}
+    const bar=keys.filter(k=>!live||ACTIVE.includes(k)).map(k=>`<div style="flex:${counts.get(k)};background:${STATUS_COLOR[k]||'#94A3B8'}"></div>`).join('');
+    const sum=document.getElementById('p-sum');
+    if(sum)sum.innerHTML=`<div class="hero">
+        <div class="hl">${live?'AGORA NO PÁTIO':'MOVIMENTO DE '+ddmm(s.day)}</div>
+        <div class="hn">${heroRows.length}<span>${heroRows.length===1?'veículo':'veículos'}</span><em>${num(heroRows.reduce((a,r)=>a+(Number(r.peso)||0),0))} t</em></div>
+        ${live?`<div class="hs">${ACTIVE.filter(k=>counts.get(k)).map(k=>`${counts.get(k)} ${k==='No Pátio'?'aguardando':k==='Em Carregamento'?'carregando':'descarregando'}`).join(' · ')||'Pátio vazio agora'}</div>`:''}
+        ${bar?`<div class="hb">${bar}</div>`:''}
+        ${ops.size?`<div class="hs">${[...ops.entries()].sort((a,b)=>b[1]-a[1]).map(([k,n])=>`${esc(k)} ${n}`).join(' · ')}</div>`:''}
+        ${live&&wait?`<div class="hw">⏱ Maior espera: <b>${esc(wait[0].remessa)}</b> · ${duration((Date.now()-wait[1])/1000)}</div>`:''}
+      </div>
+      <div class="tiles">${[['Todas',base.length],...keys.map(k=>[k,counts.get(k)])].map(([k,n])=>`<button class="tile${s.status===k?' on':''}" data-v="${esc(k)}" style="--c:${STATUS_COLOR[k]||'#0f3d6e'}"><span class="tl">${esc({'Todas':'Todas do dia','Em Carregamento':'Carregando','AG. Chegada':'Aguard. chegada'}[k]||k)}</span><span class="tn">${n}</span><span class="tt">${num(tons(k))} t</span></button>`).join('')}</div>`;
+    sum&&sum.querySelectorAll('.tile').forEach(b=>b.onclick=()=>{s.status=b.dataset.v;s.open=null;this.fill();});
     const list=base.filter(r=>s.status==='Todas'||(r.status||'Agendada')===s.status);
     const el=document.getElementById('p-list');if(!el)return;
     el.innerHTML=list.length?list.map(r=>{const open=s.open===String(r.remessa);const rec=receiving(r);
