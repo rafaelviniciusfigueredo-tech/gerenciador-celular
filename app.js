@@ -166,9 +166,54 @@ function header(title,controls,canShare=true){
   document.getElementById('refresh').onclick=()=>{clearCache();render();};
   const s=document.getElementById('share');if(s)s.onclick=()=>doShare();
 }
-function setShare(text){shareText=text;const s=document.getElementById('share');if(s)s.disabled=!text;}
+function setShare(text){shareText=text;pendingFile=null;const s=document.getElementById('share');if(s)s.disabled=!text;}
+let h2cPromise=null,pendingFile=null;
+function loadH2C(){
+  if(window.html2canvas)return Promise.resolve(window.html2canvas);
+  if(!h2cPromise)h2cPromise=new Promise((ok,ko)=>{const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js';s.onload=()=>ok(window.html2canvas);s.onerror=()=>{h2cPromise=null;ko(new Error('html2canvas'));};document.head.appendChild(s);});
+  return h2cPromise;
+}
+async function snapshot(){
+  const h2c=await loadH2C();
+  const realIns=[...document.querySelectorAll('#top input,#view input')];
+  const box=document.createElement('div');box.className='shot';
+  const top=document.getElementById('top').cloneNode(true);top.removeAttribute('id');
+  const v=document.getElementById('view').cloneNode(true);v.removeAttribute('id');
+  box.appendChild(top);box.appendChild(v);
+  // inputs viram texto (html2canvas desenha mal campos de data)
+  [...box.querySelectorAll('input')].forEach((inp,i)=>{
+    const val=realIns[i]?realIns[i].value:inp.value;
+    if(!val){inp.remove();return;}
+    const d=document.createElement('div');d.className='fakein';
+    d.textContent=/^\d{4}-\d{2}-\d{2}$/.test(val)?val.split('-').reverse().join('/'):val;
+    inp.replaceWith(d);
+  });
+  box.querySelectorAll('.hbtns,.more').forEach(e=>e.remove());
+  document.body.appendChild(box);
+  try{
+    const c=await h2c(box,{scale:2,backgroundColor:'#ffffff',logging:false});
+    return await new Promise(r=>c.toBlob(r,'image/png'));
+  }finally{box.remove();}
+}
 async function doShare(){
   if(!shareText)return;
+  const btn=document.getElementById('share');
+  if(pendingFile){const f=pendingFile;pendingFile=null;if(btn)btn.classList.remove('ready');try{await navigator.share({files:[f],text:shareText});}catch(e){}return;}
+  if(navigator.share&&navigator.canShare){
+    if(btn)btn.disabled=true;
+    toast('Gerando imagem…');
+    let file=null;
+    try{const blob=await snapshot();if(blob)file=new File([blob],'gerenciador.png',{type:'image/png'});}
+    catch(e){console.warn('snapshot',e);}
+    if(btn)btn.disabled=!shareText;
+    if(file&&navigator.canShare({files:[file]})){
+      try{await navigator.share({files:[file],text:shareText});return;}
+      catch(e){
+        if(e.name==='AbortError')return;
+        if(e.name==='NotAllowedError'){pendingFile=file;if(btn)btn.classList.add('ready');toast('Imagem pronta — toque em Compartilhar de novo');return;}
+      }
+    }
+  }
   if(navigator.share){try{await navigator.share({text:shareText});return;}catch(e){if(e.name==='AbortError')return;}}
   location.href='https://wa.me/?text='+encodeURIComponent(shareText);
 }
@@ -649,3 +694,4 @@ const Patio={
 
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 render();
+setTimeout(()=>loadH2C().catch(()=>{}),2500);

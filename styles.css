@@ -114,3 +114,8 @@ nav a.center .fab{position:absolute;top:-22px;left:50%;transform:translateX(-50%
 nav a.center .fab svg{stroke:#fff;background:none;padding:0;width:28px;height:28px}
 nav a.center.on .fab{background:#0f3d6e;box-shadow:0 0 0 3px #9cc7ee,0 4px 14px rgba(15,61,110,.45)}
 nav a.center.on svg{background:none}
+.shot{position:fixed;left:-10000px;top:0;width:420px;background:#fff;display:flex;flex-direction:column}
+.shot header{padding-top:14px}
+.shot main{overflow:visible;height:auto;flex:none}
+.fakein{background:#fff;color:#17334c;border-radius:8px;padding:8px 10px;font:600 14px Inter,sans-serif;min-height:20px}
+.share.ready{background:#16A34A}
