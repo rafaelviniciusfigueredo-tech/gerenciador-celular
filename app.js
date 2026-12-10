@@ -156,7 +156,9 @@ const state={tab:'resumo',
   farol:{day:today,shift:'T01'},
   conf:{start:monthStart(today),end:today,shift:'Todos',sort:'ton',all:false},
   docas:{day:today,mode:'todos',allDest:false},
-  patio:{day:today,status:'Todas',q:'',open:null}};
+  patio:{day:today,status:'Todas',q:'',open:null},
+  fat:{start:today,end:today,scope:'todos',allUf:false,allRem:false},
+  itens:{q:'',from:'patio'}};
 let shareText='';let renderSeq=0;
 
 const ICON_REFRESH='<svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg>';
@@ -225,11 +227,13 @@ function bindPills(id,fn){const el=document.getElementById(id);if(el)el.querySel
 function stampLine(){return store.stamp?`<div class="stamp">Dados atualizados às ${hhmm(store.stamp)} • só consulta</div>`:'';}
 
 async function render(){
-  const tab=(location.hash||'#patio').slice(1);
-  state.tab=['resumo','farol','conferentes','docas','patio'].includes(tab)?tab:'patio';
-  document.querySelectorAll('#nav a').forEach(a=>a.classList.toggle('on',a.dataset.tab===state.tab));
+  const [tab,arg]=(location.hash||'#patio').slice(1).split('/');
+  state.tab=['resumo','farol','conferentes','docas','patio','faturamento','itens'].includes(tab)?tab:'patio';
+  if(state.tab==='itens'&&arg!==undefined)state.itens.q=decodeURIComponent(arg);
+  const navTab={faturamento:'resumo',itens:state.itens.from}[state.tab]||state.tab;
+  document.querySelectorAll('#nav a').forEach(a=>a.classList.toggle('on',a.dataset.tab===navTab));
   const seq=++renderSeq;setShare('');
-  const screens={resumo:Resumo,farol:Farol,conferentes:Conferentes,docas:Docas,patio:Patio};
+  const screens={resumo:Resumo,farol:Farol,conferentes:Conferentes,docas:Docas,patio:Patio,faturamento:Faturamento,itens:Itens};
   const scr=screens[state.tab];
   scr.header();
   view().innerHTML='<div class="loading">Carregando…</div>';
@@ -321,7 +325,7 @@ async function calcResumo(start,end,shift){
   return {target,monthly,needed,totals,all,days,shiftCars,drp,targetD,projection,capRows,capTot,text:lines.join('\n'),missing,doubled,remaining};
 }
 const Resumo={
-  header(){const s=state.resumo;header('Resumo Diário',`<div class="ctl"><input type="date" id="r-start" value="${s.start}"><span class="sep">a</span><input type="date" id="r-end" value="${s.end}"></div>`+pills('r-shift',[['Todos','Todos'],...SHIFTS.map(t=>[t,t])],s.shift));
+  header(){const s=state.resumo;header('Resumo Diário',reportSwitch('resumo')+`<div class="ctl"><input type="date" id="r-start" value="${s.start}"><span class="sep">a</span><input type="date" id="r-end" value="${s.end}"></div>`+pills('r-shift',[['Todos','Todos'],...SHIFTS.map(t=>[t,t])],s.shift));
     bind('r-start','change',e=>{s.start=e.target.value||today;if(s.end<s.start)s.end=s.start;render();});
     bind('r-end','change',e=>{s.end=e.target.value||today;if(s.end<s.start)s.start=s.end;render();});
     bindPills('r-shift',v=>{s.shift=v;render();});},
@@ -687,8 +691,129 @@ const Patio={
     const el=document.getElementById('p-list');if(!el)return;
     el.innerHTML=list.length?list.map(r=>{const open=s.open===String(r.remessa);const rec=receiving(r);
       return `<div class="ship${open?' open':''}" data-n="${esc(r.remessa)}"><div class="head"><div style="min-width:0"><div class="num">${esc(r.remessa)}</div><div class="muted" style="font-size:12px">${esc([nice(group(r)||r.tipo_operacao||''),String(group(r)||'').startsWith('TRANSFER')?'':loadType(r.tipo_carga)?.toLowerCase(),rec?r.origem:r.destino,r.turno,r.onda].filter(Boolean).join(' · '))}</div></div><div style="text-align:right;flex:none">${statusChip(r.status)}<div style="font-size:14px;font-weight:700;margin-top:4px">${num(r.peso)} t</div></div></div>
-      ${open?`<div class="det"><div>Turno<b>${esc(r.turno||'—')}</b></div><div>Transportadora<b>${esc(r.transportadora||'—')}</b></div><div>Agenda<b>${dtLabel(r.data_agenda)}</b></div><div>Apresentação<b>${dtLabel(r.data_apresentacao)}</b></div><div>Liberação<b>${dtLabel(r.liberado_em)}</b></div><div>Tempo na unidade<b>${diaria(r)}</b></div><div>Conferente<b>${esc(cap1(r.responsavel)||'—')}</b></div><div>Placa<b>${esc([r.placa_cavalo,r.placa_carreta].filter(Boolean).join(' / ')||'—')}</b></div>${r.observacao?`<div style="grid-column:1/3">Observação<b>${esc(r.observacao)}</b></div>`:''}</div>`:''}</div>`;}).join(''):'<div class="empty">Nenhuma remessa para o filtro.</div>';
+      ${open?`<div class="det"><div>Turno<b>${esc(r.turno||'—')}</b></div><div>Transportadora<b>${esc(r.transportadora||'—')}</b></div><div>Agenda<b>${dtLabel(r.data_agenda)}</b></div><div>Apresentação<b>${dtLabel(r.data_apresentacao)}</b></div><div>Liberação<b>${dtLabel(r.liberado_em)}</b></div><div>Tempo na unidade<b>${diaria(r)}</b></div><div>Conferente<b>${esc(cap1(r.responsavel)||'—')}</b></div><div>Placa<b>${esc([r.placa_cavalo,r.placa_carreta].filter(Boolean).join(' / ')||'—')}</b></div>${r.observacao?`<div style="grid-column:1/3">Observação<b>${esc(r.observacao)}</b></div>`:''}<button class="vi" data-n="${esc(r.remessa)}">${ICON_BOX}Ver itens e paletes</button></div>`:''}</div>`;}).join(''):`<div class="empty">Nenhuma remessa para o filtro.${/^\d{5,}$/.test(String(s.q).trim())?`<button class="vi" data-n="${esc(String(s.q).trim())}" style="margin-top:12px">${ICON_BOX}Ver itens da remessa ${esc(String(s.q).trim())}</button>`:''}</div>`;
     el.querySelectorAll('.ship').forEach(c=>c.onclick=()=>{s.open=s.open===c.dataset.n?null:c.dataset.n;this.fill();});
+    el.querySelectorAll('.vi').forEach(b=>b.onclick=e=>{e.stopPropagation();openItens(b.dataset.n,'patio');});
+  }
+};
+
+// ======================= FATURAMENTO =======================
+const ICON_BOX='<svg viewBox="0 0 24 24"><path d="M3 7l9-4 9 4v10l-9 4-9-4z"/><path d="M3 7l9 4 9-4M12 11v10"/></svg>';
+function reportSwitch(cur){return `<div class="pills sw">${[['resumo','Resumo'],['faturamento','Faturamento']].map(([v,l])=>`<a class="pill${v===cur?' on':''}" href="#${v}">${l}</a>`).join('')}</div>`;}
+function openItens(n,from){state.itens.from=from;location.hash='#itens/'+encodeURIComponent(String(n).trim());}
+function brl(v){v=Number(v)||0;const a=Math.abs(v);if(a>=1e6)return 'R$ '+num(v/1e6,2)+' mi';if(a>=1e3)return 'R$ '+num(v/1e3,1)+' mil';return 'R$ '+num(v,0);}
+const SCOPES=[['todos','Todos'],['dentro','Dentro UF'],['fora','Fora UF'],['exportacao','Exportação']];
+const SCOPE_NAME={todos:'Todos',dentro:'Dentro do estado',fora:'Fora do estado',exportacao:'Exportação',sem:'UF não informada'};
+function fatScope(r){
+  if(norm(r.operacao_mapa)==='EXPORTACAO'||norm(r.tipo_operacao)==='EXPORTACAO')return 'exportacao';
+  const d=norm(r.dentro_uf);if(d==='SIM')return 'dentro';if(d==='NAO')return 'fora';return 'sem';
+}
+function fatOp(r){
+  const t=norm(r.tipo_operacao)+' '+norm(r.operacao_mapa);
+  if(t.includes('EXPORT'))return 'Exportação';if(t.includes('BONIF'))return 'Bonificação';if(t.includes('VEND'))return 'Venda';if(t.includes('TRANSF'))return 'Transferência';return 'Outros';
+}
+async function calcFat(start,end,scope){
+  const b=await base();
+  const all=[];
+  for(const r of b.rows){
+    if(receiving(r))continue;
+    if(r.origem&&!unit31(r.origem))continue;
+    const d=parseDT(r.data_faturamento);if(!d)continue;
+    const day=localISO(d);if(day<start||day>end)continue;
+    all.push({...r,_day:day,_dt:d,_scope:fatScope(r),_op:fatOp(r)});
+  }
+  const rows=all.filter(r=>scope==='todos'||r._scope===scope).sort((a,b)=>b._dt-a._dt);
+  const sum=list=>({n:list.length,t:list.reduce((a,r)=>a+(Number(r.peso)||0),0),v:list.reduce((a,r)=>a+(Number(r.valor_remessa)||0),0),cx:list.reduce((a,r)=>a+(Number(r.quantidade)||0),0)});
+  const by=(list,key)=>{const m=new Map();for(const r of list){const k=key(r);if(!m.has(k))m.set(k,[]);m.get(k).push(r);}return [...m.entries()].map(([k,l])=>[k,sum(l)]).sort((a,b)=>b[1].t-a[1].t);};
+  return {rows,total:sum(rows),scopes:['dentro','fora','exportacao','sem'].map(k=>[k,sum(all.filter(r=>r._scope===k))]).filter(([k,x])=>x.n||k!=='sem'),
+    ops:by(rows,r=>r._op),ufs:by(rows,r=>String(r.uf_destino||'—').toUpperCase()),days:by(rows,r=>r._day).sort((a,b)=>a[0].localeCompare(b[0]))};
+}
+const Faturamento={
+  header(){const s=state.fat;header('Faturamento',reportSwitch('faturamento')+`<div class="ctl"><input type="date" id="ft-start" value="${s.start}"><span class="sep">a</span><input type="date" id="ft-end" value="${s.end}"></div>`+pills('ft-scope',SCOPES,s.scope));
+    bind('ft-start','change',e=>{s.start=e.target.value||today;if(s.end<s.start)s.end=s.start;render();});
+    bind('ft-end','change',e=>{s.end=e.target.value||today;if(s.end<s.start)s.start=s.end;render();});
+    bindPills('ft-scope',v=>{s.scope=v;s.allRem=false;s.allUf=false;render();});},
+  async body(){
+    const s=state.fat;const f=await calcFat(s.start,s.end,s.scope);const t=f.total;
+    const span=s.start===s.end?ddmm(s.start):`${ddmm(s.start)} a ${ddmm(s.end)}`;
+    const lines=[`🧾 *FATURAMENTO | ${span} | ${SCOPE_NAME[s.scope]}*`,`*${plural(t.n,'remessa','remessas')} · ${num(t.t)} t · ${brl(t.v)}*`];
+    if(s.scope==='todos'){lines.push('');for(const [k,x] of f.scopes)lines.push(`${SCOPE_NAME[k]}: ${x.n} · ${num(x.t)} t · ${brl(x.v)}`);}
+    if(f.ops.length){lines.push('');for(const [k,x] of f.ops)lines.push(`${k}: ${x.n} · ${num(x.t)} t · ${brl(x.v)}`);}
+    setShare(t.n?lines.join('\n'):'');
+    let html=`<div class="grid g3">
+      <div class="kpi blue"><div class="l">Remessas</div><div class="v">${t.n}</div><div class="s">${num(t.cx,0)} cx</div></div>
+      <div class="kpi"><div class="l">Toneladas</div><div class="v">${num(t.t)}</div></div>
+      <div class="kpi green"><div class="l">Valor</div><div class="v" style="font-size:16px;line-height:23px">${brl(t.v)}</div></div></div>`;
+    if(!t.n)return html+`<div class="empty">Nenhuma remessa faturada${s.scope==='todos'?'':' '+SCOPE_NAME[s.scope].toLowerCase()} no período.</div>`;
+    const tr=(k,x,cls='')=>`<tr class="${cls}"><td>${esc(k)}</td><td>${x.n}</td><td>${num(x.t)}</td><td class="b">${brl(x.v)}</td></tr>`;
+    const thead='<tr><th></th><th>Rem.</th><th>t</th><th>Valor</th></tr>';
+    if(s.scope==='todos')html+=`<div class="card"><div class="ch">Por destino fiscal</div><table>${thead.replace('<th></th>','<th>Destino</th>')}${f.scopes.map(([k,x])=>tr(SCOPE_NAME[k],x)).join('')}${tr('TOTAL',t,'tot')}</table></div>`;
+    html+=`<div class="card"><div class="ch">Por operação</div><table>${thead.replace('<th></th>','<th>Operação</th>')}${f.ops.map(([k,x])=>tr(k,x)).join('')}</table></div>`;
+    const ufs=s.allUf?f.ufs:f.ufs.slice(0,6);
+    html+=`<div class="card"><div class="ch">Por UF de destino<small>${plural(f.ufs.length,'estado','estados')}</small></div><table>${thead.replace('<th></th>','<th>UF</th>')}${ufs.map(([k,x])=>tr(k,x)).join('')}</table>${f.ufs.length>6?`<button class="more" id="ft-uf">${s.allUf?'Mostrar menos':`Ver todos (${f.ufs.length})`}</button>`:''}</div>`;
+    if(f.days.length>1)html+=`<div class="card"><div class="ch">Por dia</div><table>${thead.replace('<th></th>','<th>Dia</th>')}${f.days.map(([k,x])=>tr(ddmm(k),x)).join('')}</table></div>`;
+    const list=s.allRem?f.rows:f.rows.slice(0,25);
+    html+=`<div class="card"><div class="ch">Remessas faturadas<small>toque para ver itens</small></div><div class="list">${list.map(r=>`<div class="tap" data-n="${esc(r.remessa)}"><div style="min-width:0"><b>${esc(r.remessa)}</b> <span class="sub">· ${esc(r.destino||'—')}</span><div class="sub">${esc(r._op)} · ${esc(r.uf_destino||'—')} · ${esc(SCOPE_NAME[r._scope])}</div><div class="sub">Faturada ${dtLabel(r.data_faturamento)}${r.cd?' · '+esc(r.cd):''}</div></div><div class="r"><b>${num(r.peso)} t</b><div class="sub">${brl(r.valor_remessa)}</div></div></div>`).join('')}</div>${f.rows.length>25?`<button class="more" id="ft-rem">${s.allRem?'Mostrar menos':`Ver todas (${f.rows.length})`}</button>`:''}</div>`;
+    return html;
+  },
+  after(){
+    bind('ft-uf','click',()=>{state.fat.allUf=!state.fat.allUf;render();});
+    bind('ft-rem','click',()=>{state.fat.allRem=!state.fat.allRem;render();});
+    view().querySelectorAll('.tap').forEach(d=>d.onclick=()=>openItens(d.dataset.n,'resumo'));
+  }
+};
+
+// ======================= ITENS DA REMESSA =======================
+async function itensDa(n){
+  const meta=await get('sgr_itens_meta','select=active_batch_id');
+  const batch=meta[0]&&meta[0].active_batch_id;
+  const cols='remessa,pedido_ebs,item,descricao_item,familia_item,quantidade_embalagem,unidade_embalagem,peso_por_item,peso_bruto_pedido,qtd_pallet,nfe,cliente,unidade_dest,cidade_destino,estado,tipo_carga,tipo_operacao';
+  const keys=[...new Set([n,normNumber(n)])];
+  let rows=await get('sgr_itens',`select=${cols}&remessa=in.${inList(keys)}${batch?'&batch_id=eq.'+encodeURIComponent(batch):''}`);
+  if(!rows.length&&batch)rows=await get('sgr_itens',`select=${cols}&remessa=in.${inList(keys)}`);
+  const skus=[...new Set(rows.map(r=>String(r.item||'').trim()).filter(Boolean))];
+  const pal=new Map();
+  for(let i=0;i<skus.length;i+=150)for(const p of await get('material_produtos','select=sku,paletizacao&sku=in.'+inList(skus.slice(i,i+150))))if(Number(p.paletizacao)>0)pal.set(String(p.sku).trim(),Number(p.paletizacao));
+  const items=new Map();const pedidos=new Map();
+  for(const r of rows){
+    const k=String(r.item||'').trim();
+    if(!items.has(k))items.set(k,{item:k,desc:r.descricao_item||'—',fam:r.familia_item||'',un:String(r.unidade_embalagem||'cx').replace(/^MDB\./i,'').toLowerCase(),cx:0,kg:0,palEst:0,est:false});
+    const it=items.get(k);const q=Number(r.quantidade_embalagem)||0,kg=Number(r.peso_por_item)||0;
+    it.cx+=q;it.kg+=kg;
+    const ped=Number(r.peso_bruto_pedido)||0;
+    if(ped>0)it.palEst+=(Number(r.qtd_pallet)||0)*kg/ped;
+    const pk=String(r.pedido_ebs||'');pedidos.set(pk,Math.max(pedidos.get(pk)||0,Number(r.qtd_pallet)||0));
+  }
+  const list=[...items.values()].map(it=>{const p=pal.get(it.item);if(p){it.pal=it.cx/p;it.porPal=p;it.cheios=Math.floor(it.cx/p+1e-9);it.soltas=Math.round(it.cx-it.cheios*p);}else{it.pal=it.palEst;it.est=true;}return it;}).sort((a,b)=>b.pal-a.pal);
+  const first=rows[0]||{};
+  return {list,rows:rows.length,pedidos:pedidos.size,sgrPal:[...pedidos.values()].reduce((a,x)=>a+x,0),info:first,
+    tot:{pal:list.reduce((a,i)=>a+i.pal,0),cx:list.reduce((a,i)=>a+i.cx,0),kg:list.reduce((a,i)=>a+i.kg,0),est:list.some(i=>i.est)}};
+}
+const Itens={
+  header(){const s=state.itens;
+    header('Itens da remessa',`<div class="ctl"><button class="icon" id="i-back" aria-label="Voltar"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><input class="search" id="i-q" inputmode="numeric" placeholder="Número da remessa" value="${esc(s.q)}"><button class="icon" id="i-go" aria-label="Buscar"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></svg></button></div>`);
+    const go=()=>{const v=document.getElementById('i-q').value.trim();if(v)location.hash='#itens/'+encodeURIComponent(v);};
+    bind('i-go','click',go);bind('i-q','keydown',e=>{if(e.key==='Enter'){e.target.blur();go();}});
+    bind('i-back','click',()=>{location.hash='#'+({resumo:'faturamento'}[s.from]||s.from||'patio');});},
+  async body(){
+    const n=String(state.itens.q||'').trim();
+    if(!n)return '<div class="empty">Digite o número da remessa para ver os itens e os paletes de cada item.</div>';
+    const [b,d]=await Promise.all([base(),itensDa(n)]);
+    const r=b.byNum.get(n)||b.byNum.get(normNumber(n));
+    const info=d.info;
+    const dest=r?(receiving(r)?r.origem:r.destino):(info.cliente||info.unidade_dest);
+    let html=`<div class="ship open"><div class="head"><div style="min-width:0"><div class="num">${esc(n)}</div><div class="muted" style="font-size:12px">${esc([r?nice(group(r)||r.tipo_operacao||''):cap1(info.tipo_operacao),dest,info.cidade_destino?cap1(info.cidade_destino)+(info.estado?'/'+info.estado:''):r&&r.uf_destino].filter(Boolean).join(' · '))}</div></div><div style="text-align:right;flex:none">${r?statusChip(r.status):''}${r?`<div style="font-size:14px;font-weight:700;margin-top:4px">${num(r.peso)} t</div>`:''}</div></div></div>`;
+    if(!d.list.length){setShare('');return html+'<div class="empty">Essa remessa ainda não tem itens no relatório do SGR. Os itens aparecem quando o relatório é importado no desktop.</div>';}
+    const t=d.tot;
+    html+=`<div class="grid g3">
+      <div class="kpi blue"><div class="l">Paletes</div><div class="v">${num(t.pal)}</div><div class="s">${d.sgrPal?'SGR: '+num(d.sgrPal):'&nbsp;'}</div></div>
+      <div class="kpi"><div class="l">Itens</div><div class="v">${d.list.length}</div><div class="s">${plural(d.pedidos,'pedido','pedidos')}</div></div>
+      <div class="kpi"><div class="l">Caixas</div><div class="v">${num(t.cx,0)}</div><div class="s">${num(t.kg/1000)} t</div></div></div>`;
+    const max=Math.max(...d.list.map(i=>i.pal),0.001);
+    html+=`<div class="card"><div class="ch">Paletes por item<small>${num(t.pal)} pal no total</small></div><div class="list">${d.list.map(i=>`<div style="flex-direction:column;gap:4px"><div style="display:flex;justify-content:space-between;gap:8px"><div style="min-width:0"><b style="font-size:13px">${esc(i.desc)}</b><div class="sub">${esc(i.item)}${i.fam?' · '+esc(cap1(i.fam)):''}</div></div><div class="r"><b style="font-size:15px;color:#0f3d6e">${i.est?'≈ ':''}${num(i.pal)} pal</b><div class="sub">${num(i.cx,0)} ${esc(i.un)} · ${num(i.kg,0)} kg</div></div></div><div class="bar" style="margin:2px 0 0"><div style="width:${Math.max(2,Math.round(i.pal/max*100))}%"></div></div>${i.porPal?`<div class="sub">${i.cheios?plural(i.cheios,'palete cheio','paletes cheios'):''}${i.cheios&&i.soltas?' + ':''}${i.soltas?`${i.soltas} ${i.un} soltas`:''}${!i.cheios&&!i.soltas?'—':''} · ${num(i.porPal,0)} ${esc(i.un)}/palete</div>`:'<div class="sub">Sem paletização cadastrada: paletes estimados pelo peso do pedido</div>'}</div>`).join('')}</div></div>`;
+    if(t.est)html+='<div class="note">Itens com ≈ não têm paletização no cadastro de produtos. O valor foi estimado pela parte do item no peso do pedido.</div>';
+    setShare([`📦 *ITENS DA REMESSA ${n}*`,dest?`Destino: ${dest}`:'',`*${num(t.pal)} paletes · ${plural(d.list.length,'item','itens')} · ${num(t.cx,0)} caixas*`,'',...d.list.map(i=>`• ${i.desc} (${i.item}): ${i.est?'≈':''}${num(i.pal)} pal · ${num(i.cx,0)} ${i.un}`)].filter(x=>x!=='').join('\n').replace('\n•','\n\n•'));
+    return html;
   }
 };
 
