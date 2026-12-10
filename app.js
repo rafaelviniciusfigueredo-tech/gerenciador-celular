@@ -719,7 +719,9 @@ async function calcFat(start,end,scope){
     if(r.origem&&!unit31(r.origem))continue;
     const d=parseDT(r.data_faturamento);if(!d)continue;
     const day=localISO(d);if(day<start||day>end)continue;
-    all.push({...r,_day:day,_dt:d,_scope:fatScope(r),_op:fatOp(r)});
+    const op=fatOp(r);
+    if(op!=='Venda'&&op!=='Exportação')continue; // faturamento só de vendas: sem DRP (transferência) nem bonificação
+    all.push({...r,_day:day,_dt:d,_scope:fatScope(r),_op:op});
   }
   const rows=all.filter(r=>scope==='todos'||r._scope===scope).sort((a,b)=>b._dt-a._dt);
   const sum=list=>({n:list.length,t:list.reduce((a,r)=>a+(Number(r.peso)||0),0),v:list.reduce((a,r)=>a+(Number(r.valor_remessa)||0),0),cx:list.reduce((a,r)=>a+(Number(r.quantidade)||0),0)});
