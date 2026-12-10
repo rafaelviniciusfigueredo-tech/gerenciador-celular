@@ -229,8 +229,8 @@ function stampLine(){return store.stamp?`<div class="stamp">Dados atualizados à
 async function render(){
   const [tab,arg]=(location.hash||'#patio').slice(1).split('/');
   state.tab=['resumo','farol','conferentes','docas','patio','faturamento','itens'].includes(tab)?tab:'patio';
-  if(state.tab==='itens'&&arg!==undefined)state.itens.q=decodeURIComponent(arg);
-  const navTab={faturamento:'resumo',itens:state.itens.from}[state.tab]||state.tab;
+  if(state.tab==='itens'){if(arg!==undefined)state.itens.q=decodeURIComponent(arg);else state.itens.from='itens';}
+  const navTab=state.tab==='itens'&&state.itens.from!=='itens'?state.itens.from:state.tab;
   document.querySelectorAll('#nav a').forEach(a=>a.classList.toggle('on',a.dataset.tab===navTab));
   const seq=++renderSeq;setShare('');
   const screens={resumo:Resumo,farol:Farol,conferentes:Conferentes,docas:Docas,patio:Patio,faturamento:Faturamento,itens:Itens};
@@ -325,7 +325,7 @@ async function calcResumo(start,end,shift){
   return {target,monthly,needed,totals,all,days,shiftCars,drp,targetD,projection,capRows,capTot,text:lines.join('\n'),missing,doubled,remaining};
 }
 const Resumo={
-  header(){const s=state.resumo;header('Resumo Diário',reportSwitch('resumo')+`<div class="ctl"><input type="date" id="r-start" value="${s.start}"><span class="sep">a</span><input type="date" id="r-end" value="${s.end}"></div>`+pills('r-shift',[['Todos','Todos'],...SHIFTS.map(t=>[t,t])],s.shift));
+  header(){const s=state.resumo;header('Resumo Diário',`<div class="ctl"><input type="date" id="r-start" value="${s.start}"><span class="sep">a</span><input type="date" id="r-end" value="${s.end}"></div>`+pills('r-shift',[['Todos','Todos'],...SHIFTS.map(t=>[t,t])],s.shift));
     bind('r-start','change',e=>{s.start=e.target.value||today;if(s.end<s.start)s.end=s.start;render();});
     bind('r-end','change',e=>{s.end=e.target.value||today;if(s.end<s.start)s.start=s.end;render();});
     bindPills('r-shift',v=>{s.shift=v;render();});},
@@ -699,7 +699,6 @@ const Patio={
 
 // ======================= FATURAMENTO =======================
 const ICON_BOX='<svg viewBox="0 0 24 24"><path d="M3 7l9-4 9 4v10l-9 4-9-4z"/><path d="M3 7l9 4 9-4M12 11v10"/></svg>';
-function reportSwitch(cur){return `<div class="pills sw">${[['resumo','Resumo'],['faturamento','Faturamento']].map(([v,l])=>`<a class="pill${v===cur?' on':''}" href="#${v}">${l}</a>`).join('')}</div>`;}
 function openItens(n,from){state.itens.from=from;location.hash='#itens/'+encodeURIComponent(String(n).trim());}
 function brl(v){v=Number(v)||0;const a=Math.abs(v);if(a>=1e6)return 'R$ '+num(v/1e6,2)+' mi';if(a>=1e3)return 'R$ '+num(v/1e3,1)+' mil';return 'R$ '+num(v,0);}
 const SCOPES=[['todos','Todos'],['dentro','Dentro UF'],['fora','Fora UF'],['exportacao','Exportação']];
@@ -729,7 +728,7 @@ async function calcFat(start,end,scope){
     ops:by(rows,r=>r._op),ufs:by(rows,r=>String(r.uf_destino||'—').toUpperCase()),days:by(rows,r=>r._day).sort((a,b)=>a[0].localeCompare(b[0]))};
 }
 const Faturamento={
-  header(){const s=state.fat;header('Faturamento',reportSwitch('faturamento')+`<div class="ctl"><input type="date" id="ft-start" value="${s.start}"><span class="sep">a</span><input type="date" id="ft-end" value="${s.end}"></div>`+pills('ft-scope',SCOPES,s.scope));
+  header(){const s=state.fat;header('Faturamento',`<div class="ctl"><input type="date" id="ft-start" value="${s.start}"><span class="sep">a</span><input type="date" id="ft-end" value="${s.end}"></div>`+pills('ft-scope',SCOPES,s.scope));
     bind('ft-start','change',e=>{s.start=e.target.value||today;if(s.end<s.start)s.end=s.start;render();});
     bind('ft-end','change',e=>{s.end=e.target.value||today;if(s.end<s.start)s.start=s.end;render();});
     bindPills('ft-scope',v=>{s.scope=v;s.allRem=false;s.allUf=false;render();});},
@@ -743,7 +742,7 @@ const Faturamento={
     let html=`<div class="grid g3">
       <div class="kpi blue"><div class="l">Remessas</div><div class="v">${t.n}</div><div class="s">${num(t.cx,0)} cx</div></div>
       <div class="kpi"><div class="l">Toneladas</div><div class="v">${num(t.t)}</div></div>
-      <div class="kpi green"><div class="l">Valor</div><div class="v" style="font-size:16px;line-height:23px">${brl(t.v)}</div></div></div>`;
+      <div class="kpi green"><div class="l">Valor</div><div class="v" style="font-size:clamp(13px,3.9vw,16px);line-height:23px">${brl(t.v)}</div></div></div>`;
     if(!t.n)return html+`<div class="empty">Nenhuma remessa faturada${s.scope==='todos'?'':' '+SCOPE_NAME[s.scope].toLowerCase()} no período.</div>`;
     const tr=(k,x,cls='')=>`<tr class="${cls}"><td>${esc(k)}</td><td>${x.n}</td><td>${num(x.t)}</td><td class="b">${brl(x.v)}</td></tr>`;
     const thead='<tr><th></th><th>Rem.</th><th>t</th><th>Valor</th></tr>';
@@ -759,7 +758,7 @@ const Faturamento={
   after(){
     bind('ft-uf','click',()=>{state.fat.allUf=!state.fat.allUf;render();});
     bind('ft-rem','click',()=>{state.fat.allRem=!state.fat.allRem;render();});
-    view().querySelectorAll('.tap').forEach(d=>d.onclick=()=>openItens(d.dataset.n,'resumo'));
+    view().querySelectorAll('.tap').forEach(d=>d.onclick=()=>openItens(d.dataset.n,'faturamento'));
   }
 };
 
@@ -791,10 +790,10 @@ async function itensDa(n){
 }
 const Itens={
   header(){const s=state.itens;
-    header('Itens da remessa',`<div class="ctl"><button class="icon" id="i-back" aria-label="Voltar"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><input class="search" id="i-q" inputmode="numeric" placeholder="Número da remessa" value="${esc(s.q)}"><button class="icon" id="i-go" aria-label="Buscar"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></svg></button></div>`);
-    const go=()=>{const v=document.getElementById('i-q').value.trim();if(v)location.hash='#itens/'+encodeURIComponent(v);};
+    header('Itens da remessa',`<div class="ctl">${s.from&&s.from!=='itens'?'<button class="icon" id="i-back" aria-label="Voltar"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>':''}<input class="search" id="i-q" inputmode="numeric" placeholder="Número da remessa" value="${esc(s.q)}"><button class="icon" id="i-go" aria-label="Buscar"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></svg></button></div>`);
+    const go=()=>{const v=document.getElementById('i-q').value.trim();if(v){if(s.from==='itens'||!s.from)s.from='itens';location.hash='#itens/'+encodeURIComponent(v);}};
     bind('i-go','click',go);bind('i-q','keydown',e=>{if(e.key==='Enter'){e.target.blur();go();}});
-    bind('i-back','click',()=>{location.hash='#'+({resumo:'faturamento'}[s.from]||s.from||'patio');});},
+    bind('i-back','click',()=>{location.hash='#'+(s.from&&s.from!=='itens'?s.from:'patio');});},
   async body(){
     const n=String(state.itens.q||'').trim();
     if(!n)return '<div class="empty">Digite o número da remessa para ver os itens e os paletes de cada item.</div>';
