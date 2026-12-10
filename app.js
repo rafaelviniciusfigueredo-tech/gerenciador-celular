@@ -704,12 +704,18 @@ function brl(v){v=Number(v)||0;const a=Math.abs(v);if(a>=1e6)return 'R$ '+num(v/
 const SCOPES=[['todos','Todos'],['dentro','Dentro UF'],['fora','Fora UF'],['exportacao','Exportação']];
 const SCOPE_NAME={todos:'Todos',dentro:'Dentro do estado',fora:'Fora do estado',exportacao:'Exportação',sem:'UF não informada'};
 function fatScope(r){
-  if(norm(r.operacao_mapa)==='EXPORTACAO'||norm(r.tipo_operacao)==='EXPORTACAO')return 'exportacao';
+  if(fatOp(r)==='Exportação')return 'exportacao';
   const d=norm(r.dentro_uf);if(d==='SIM')return 'dentro';if(d==='NAO')return 'fora';return 'sem';
 }
+// A operação do Mapa manda: DRP com descrição "CONTÉM EXPORTAÇÃO" continua sendo transferência.
 function fatOp(r){
-  const t=norm(r.tipo_operacao)+' '+norm(r.operacao_mapa);
-  if(t.includes('EXPORT'))return 'Exportação';if(t.includes('BONIF'))return 'Bonificação';if(t.includes('VEND'))return 'Venda';if(t.includes('TRANSF'))return 'Transferência';return 'Outros';
+  const m=norm(r.operacao_mapa),t=norm(r.tipo_operacao);
+  if(m.includes('EXPORT'))return 'Exportação';
+  if(m.includes('TRANSF')||t.includes('TRANSF'))return 'Transferência';
+  if(t.includes('BONIF'))return 'Bonificação';
+  if(m.includes('VEND')||t.includes('VEND'))return 'Venda';
+  if(t.includes('EXPORT'))return 'Exportação';
+  return 'Outros';
 }
 // Faturamento do dia = já faturado no dia + o que está no pátio/carregando (ainda sem NF).
 // Carregado sem NF que terminou de carregar hoje também entra (está aguardando a nota).
