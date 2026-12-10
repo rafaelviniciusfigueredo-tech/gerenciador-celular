@@ -711,22 +711,35 @@ function fatOp(r){
   const t=norm(r.tipo_operacao)+' '+norm(r.operacao_mapa);
   if(t.includes('EXPORT'))return 'Exportação';if(t.includes('BONIF'))return 'Bonificação';if(t.includes('VEND'))return 'Venda';if(t.includes('TRANSF'))return 'Transferência';return 'Outros';
 }
+// Faturamento do dia = já faturado no dia + o que está no pátio/carregando (ainda sem NF).
+// Carregado sem NF que terminou de carregar hoje também entra (está aguardando a nota).
+function fatPending(r){
+  if(parseDT(r.data_faturamento))return false;
+  if(r.status==='No Pátio'||r.status==='Em Carregamento')return true;
+  if(r.status==='Carregado'){const f=parseDT(r.data_fim_carregamento)||parseDT(r.liberado_em);return !!f&&localISO(f)===today;}
+  return false;
+}
 async function calcFat(start,end,scope){
   const b=await base();
+  const live=start<=today&&end>=today;
   const all=[];
   for(const r of b.rows){
     if(receiving(r))continue;
     if(r.origem&&!unit31(r.origem))continue;
-    const d=parseDT(r.data_faturamento);if(!d)continue;
-    const day=localISO(d);if(day<start||day>end)continue;
     const op=fatOp(r);
     if(op!=='Venda'&&op!=='Exportação')continue; // faturamento só de vendas: sem DRP (transferência) nem bonificação
-    all.push({...r,_day:day,_dt:d,_scope:fatScope(r),_op:op});
+    const d=parseDT(r.data_faturamento);
+    if(d){const day=localISO(d);if(day<start||day>end)continue;all.push({...r,_day:day,_dt:d,_scope:fatScope(r),_op:op,_pend:false});}
+    else if(live&&fatPending(r))all.push({...r,_day:today,_dt:parseDT(r.data_apresentacao)||new Date(0),_scope:fatScope(r),_op:op,_pend:true});
   }
-  const rows=all.filter(r=>scope==='todos'||r._scope===scope).sort((a,b)=>b._dt-a._dt);
-  const sum=list=>({n:list.length,t:list.reduce((a,r)=>a+(Number(r.peso)||0),0),v:list.reduce((a,r)=>a+(Number(r.valor_remessa)||0),0),cx:list.reduce((a,r)=>a+(Number(r.quantidade)||0),0)});
-  const by=(list,key)=>{const m=new Map();for(const r of list){const k=key(r);if(!m.has(k))m.set(k,[]);m.get(k).push(r);}return [...m.entries()].map(([k,l])=>[k,sum(l)]).sort((a,b)=>b[1].t-a[1].t);};
-  return {rows,total:sum(rows),scopes:['dentro','fora','exportacao','sem'].map(k=>[k,sum(all.filter(r=>r._scope===k))]).filter(([k,x])=>x.n||k!=='sem'),
+  const rows=all.filter(r=>scope==='todos'||r._scope===scope);
+  const fat=rows.filter(r=>!r._pend).sort((a,b)=>b._dt-a._dt);
+  const pend=rows.filter(r=>r._pend).sort((a,b)=>(b.status==='Em Carregamento')-(a.status==='Em Carregamento')||(b.status==='Carregado')-(a.status==='Carregado')||a._dt-b._dt);
+  const sum=list=>({n:list.length,t:list.reduce((a,r)=>a+(Number(r.peso)||0),0),v:list.reduce((a,r)=>a+(Number(r.valor_remessa)||0),0),cx:list.reduce((a,r)=>a+(Number(r.quantidade)||0),0),
+    pv:list.reduce((a,r)=>a+(r._pend?Number(r.valor_remessa)||0:0),0)});
+  const by=(list,key)=>{const m=new Map();for(const r of list){const k=key(r);if(!m.has(k))m.set(k,[]);m.get(k).push(r);}return [...m.entries()].map(([k,l])=>[k,sum(l)]).sort((a,b)=>b[1].v-a[1].v);};
+  return {live,fat,pend,total:sum(rows),sFat:sum(fat),sPend:sum(pend),
+    scopes:['dentro','fora','exportacao','sem'].map(k=>[k,sum(all.filter(r=>r._scope===k))]).filter(([k,x])=>x.n||k!=='sem'),
     ops:by(rows,r=>r._op),ufs:by(rows,r=>String(r.uf_destino||'—').toUpperCase()),days:by(rows,r=>r._day).sort((a,b)=>a[0].localeCompare(b[0]))};
 }
 const Faturamento={
@@ -735,26 +748,38 @@ const Faturamento={
     bind('ft-end','change',e=>{s.end=e.target.value||today;if(s.end<s.start)s.start=s.end;render();});
     bindPills('ft-scope',v=>{s.scope=v;s.allRem=false;s.allUf=false;render();});},
   async body(){
-    const s=state.fat;const f=await calcFat(s.start,s.end,s.scope);const t=f.total;
+    const s=state.fat;const f=await calcFat(s.start,s.end,s.scope);const t=f.total,a=f.sFat,p=f.sPend;
     const span=s.start===s.end?ddmm(s.start):`${ddmm(s.start)} a ${ddmm(s.end)}`;
-    const lines=[`🧾 *FATURAMENTO | ${span} | ${SCOPE_NAME[s.scope]}*`,`*${plural(t.n,'remessa','remessas')} · ${num(t.t)} t · ${brl(t.v)}*`];
-    if(s.scope==='todos'){lines.push('');for(const [k,x] of f.scopes)lines.push(`${SCOPE_NAME[k]}: ${x.n} · ${num(x.t)} t · ${brl(x.v)}`);}
-    if(f.ops.length){lines.push('');for(const [k,x] of f.ops)lines.push(`${k}: ${x.n} · ${num(x.t)} t · ${brl(x.v)}`);}
+    const L=x=>`${x.n} · ${num(x.t)} t · ${brl(x.v)}`;
+    const lines=[`🧾 *FATURAMENTO | ${span} | ${SCOPE_NAME[s.scope]}*`];
+    if(f.live)lines.push(`*Previsto: ${plural(t.n,'remessa','remessas')} · ${num(t.t)} t · ${brl(t.v)}*`,`✓ Faturado: ${L(a)}`,`🚚 Pátio/carregando: ${L(p)}`);
+    else lines.push(`*${plural(t.n,'remessa','remessas')} · ${num(t.t)} t · ${brl(t.v)}*`);
+    if(s.scope==='todos'){lines.push('');for(const [k,x] of f.scopes)lines.push(`${SCOPE_NAME[k]}: ${L(x)}`);}
+    if(f.ops.length){lines.push('');for(const [k,x] of f.ops)lines.push(`${k}: ${L(x)}`);}
+    if(p.n){lines.push('','*No pátio / carregando*');for(const r of f.pend)lines.push(`• ${r.remessa} · ${cap1(r.destino)} (${r.uf_destino||'—'}) · ${r.status} · ${num(r.peso)} t · ${brl(r.valor_remessa)}`);}
     setShare(t.n?lines.join('\n'):'');
-    let html=`<div class="grid g3">
+    const V='style="font-size:clamp(13px,3.9vw,16px);line-height:23px"';
+    let html=f.live?`<div class="grid g3">
+      <div class="kpi green"><div class="l">Faturado</div><div class="v" ${V}>${brl(a.v)}</div><div class="s">${a.n} rem · ${num(a.t)} t</div></div>
+      <div class="kpi" style="border-color:#f5d38a;background:#fff8e6"><div class="l">Pátio / carreg.</div><div class="v" ${V}>${brl(p.v)}</div><div class="s">${p.n} rem · ${num(p.t)} t</div></div>
+      <div class="kpi blue"><div class="l">Previsto do dia</div><div class="v" ${V}>${brl(t.v)}</div><div class="s">${t.n} rem · ${num(t.t)} t</div></div></div>`
+      :`<div class="grid g3">
       <div class="kpi blue"><div class="l">Remessas</div><div class="v">${t.n}</div><div class="s">${num(t.cx,0)} cx</div></div>
       <div class="kpi"><div class="l">Toneladas</div><div class="v">${num(t.t)}</div></div>
-      <div class="kpi green"><div class="l">Valor</div><div class="v" style="font-size:clamp(13px,3.9vw,16px);line-height:23px">${brl(t.v)}</div></div></div>`;
-    if(!t.n)return html+`<div class="empty">Nenhuma remessa faturada${s.scope==='todos'?'':' '+SCOPE_NAME[s.scope].toLowerCase()} no período.</div>`;
-    const tr=(k,x,cls='')=>`<tr class="${cls}"><td>${esc(k)}</td><td>${x.n}</td><td>${num(x.t)}</td><td class="b">${brl(x.v)}</td></tr>`;
+      <div class="kpi green"><div class="l">Valor</div><div class="v" ${V}>${brl(t.v)}</div></div></div>`;
+    if(!t.n)return html+`<div class="empty">Nenhuma remessa${f.live?' faturada ou no pátio':' faturada'}${s.scope==='todos'?'':' '+SCOPE_NAME[s.scope].toLowerCase()} no período.</div>`;
+    const tr=(k,x,cls='')=>`<tr class="${cls}"><td>${esc(k)}</td><td>${x.n}</td><td>${num(x.t)}</td><td class="b">${brl(x.v)}${f.live&&x.pv?`<div class="sub" style="font-weight:500;color:#8a6100;font-size:10px">${brl(x.pv)} no pátio</div>`:''}</td></tr>`;
     const thead='<tr><th></th><th>Rem.</th><th>t</th><th>Valor</th></tr>';
-    if(s.scope==='todos')html+=`<div class="card"><div class="ch">Por destino fiscal</div><table>${thead.replace('<th></th>','<th>Destino</th>')}${f.scopes.map(([k,x])=>tr(SCOPE_NAME[k],x)).join('')}${tr('TOTAL',t,'tot')}</table></div>`;
-    html+=`<div class="card"><div class="ch">Por operação</div><table>${thead.replace('<th></th>','<th>Operação</th>')}${f.ops.map(([k,x])=>tr(k,x)).join('')}</table></div>`;
+    const tag=f.live?'<small>faturado + pátio</small>':'';
+    if(s.scope==='todos')html+=`<div class="card"><div class="ch">Por destino fiscal${tag}</div><table>${thead.replace('<th></th>','<th>Destino</th>')}${f.scopes.map(([k,x])=>tr(SCOPE_NAME[k],x)).join('')}${tr('TOTAL',t,'tot')}</table></div>`;
+    html+=`<div class="card"><div class="ch">Por operação${tag}</div><table>${thead.replace('<th></th>','<th>Operação</th>')}${f.ops.map(([k,x])=>tr(k,x)).join('')}</table></div>`;
     const ufs=s.allUf?f.ufs:f.ufs.slice(0,6);
     html+=`<div class="card"><div class="ch">Por UF de destino<small>${plural(f.ufs.length,'estado','estados')}</small></div><table>${thead.replace('<th></th>','<th>UF</th>')}${ufs.map(([k,x])=>tr(k,x)).join('')}</table>${f.ufs.length>6?`<button class="more" id="ft-uf">${s.allUf?'Mostrar menos':`Ver todos (${f.ufs.length})`}</button>`:''}</div>`;
     if(f.days.length>1)html+=`<div class="card"><div class="ch">Por dia</div><table>${thead.replace('<th></th>','<th>Dia</th>')}${f.days.map(([k,x])=>tr(ddmm(k),x)).join('')}</table></div>`;
-    const list=s.allRem?f.rows:f.rows.slice(0,25);
-    html+=`<div class="card"><div class="ch">Remessas faturadas<small>toque para ver itens</small></div><div class="list">${list.map(r=>`<div class="tap" data-n="${esc(r.remessa)}"><div style="min-width:0"><b>${esc(r.remessa)}</b> <span class="sub">· ${esc(r.destino||'—')}</span><div class="sub">${esc(r._op)} · ${esc(r.uf_destino||'—')} · ${esc(SCOPE_NAME[r._scope])}</div><div class="sub">Faturada ${dtLabel(r.data_faturamento)}${r.cd?' · '+esc(r.cd):''}</div></div><div class="r"><b>${num(r.peso)} t</b><div class="sub">${brl(r.valor_remessa)}</div></div></div>`).join('')}</div>${f.rows.length>25?`<button class="more" id="ft-rem">${s.allRem?'Mostrar menos':`Ver todas (${f.rows.length})`}</button>`:''}</div>`;
+    const item=r=>`<div class="tap" data-n="${esc(r.remessa)}"><div style="min-width:0"><b>${esc(r.remessa)}</b> <span class="sub">· ${esc(r.destino||'—')}</span><div class="sub">${esc(r._op)} · ${esc(r.uf_destino||'—')} · ${esc(SCOPE_NAME[r._scope])}</div><div class="sub">${r._pend?`${r.status==='Carregado'?'Carregado, aguardando NF':'Chegou '+dtLabel(r.data_apresentacao)}${r.turno?' · '+esc(r.turno):''}`:`Faturada ${dtLabel(r.data_faturamento)}${r.cd?' · '+esc(r.cd):''}`}</div></div><div class="r"><b>${num(r.peso)} t</b><div class="sub">${brl(r.valor_remessa)}</div>${r._pend?`<div style="margin-top:3px">${statusChip(r.status)}</div>`:''}</div></div>`;
+    if(f.pend.length)html+=`<div class="card"><div class="ch" style="background:#8a6100">No pátio / carregando<small style="color:#ffe7a8">${num(p.t)} t · ${brl(p.v)}</small></div><div class="list">${f.pend.map(item).join('')}</div></div>`;
+    const list=s.allRem?f.fat:f.fat.slice(0,25);
+    if(f.fat.length)html+=`<div class="card"><div class="ch">Remessas faturadas<small>toque para ver itens</small></div><div class="list">${list.map(item).join('')}</div>${f.fat.length>25?`<button class="more" id="ft-rem">${s.allRem?'Mostrar menos':`Ver todas (${f.fat.length})`}</button>`:''}</div>`;
     return html;
   },
   after(){
