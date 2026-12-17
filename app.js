@@ -96,6 +96,8 @@ function enrich(rows,transfers,mapa){
       if(!row.origem)row.origem=rc.origem||ma.origem;
       if(!row.transportadora)row.transportadora=ma.transportadora;
     }
+    // peso lançado em kg por engano (nenhum veículo leva mais de 100 t): converte para t
+    if(Number(row.peso)>100){row._pesoKg=Number(row.peso);row.peso=Number(row.peso)/1000;}
     row._equip=ma.tipo_equipamento||(ma.source_payload||{}).EQUIPMENT_GROUP_GID||'';
     return row;
   });
